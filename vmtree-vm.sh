@@ -112,7 +112,10 @@ if [[ -z "$IMAGE" ]]; then
 fi
 
 # Show info
-printf "Connecting SSHUSER=$SSHUSER VM=$VM IMAGE=$IMAGE DISK=$DISK\n\nThis VM's port $FORWARD_PORT is on: https://$VM.$DOMAIN/ ( $AUTHUSER / $AUTHPASS )\n\n" >&2
+printf "Connecting SSHUSER=$SSHUSER VM=$VM IMAGE=$IMAGE DISK=$DISK\n\n" >&2
+if [[ "$HTTPS" != "no" ]]; then
+	printf "This VM's port $FORWARD_PORT is on: https://$VM.$DOMAIN/ ( $AUTHUSER / $AUTHPASS )\n\n" >&2
+fi
 
 # Default $TOOL options
 OPTS=("-c" "security.nesting=true" "-c" "linux.kernel_modules=overlay,nf_nat,ip_tables,ip6_tables,netlink_diag,br_netfilter,xt_conntrack,nf_conntrack,ip_vs,vxlan")
@@ -192,8 +195,7 @@ write_files:
 - path: /etc/motd
   content: |
     ============================ Mini-HOWTO ============================
-    Destroy this VM (~1 min): ..................... sudo touch /killme
-    Disable HTTP password protection (~1 min): .... sudo touch /nopassword
+    Destroy this VM (~1 min): ..................... sudo touch /killme$([[ "$HTTPS" != "no" ]] && printf '\n    Disable HTTP password protection (~1 min): .... sudo touch /nopassword')
     Make this VM survive the night: ............... sudo touch /nokill
     ====================================================================
 #- path: /etc/docker/daemon.json

@@ -1,0 +1,14 @@
+[Unit]
+Description=vmtree: per-link DNS for ${BRIDGE}, so the host resolves <vm>.${LOCALDOMAIN}
+BindsTo=sys-subsystem-net-devices-${BRIDGE}.device
+After=sys-subsystem-net-devices-${BRIDGE}.device
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/resolvectl dns ${BRIDGE} ${DNSIP}
+ExecStart=/usr/bin/resolvectl domain ${BRIDGE} ~${LOCALDOMAIN}
+ExecStopPost=/usr/bin/resolvectl revert ${BRIDGE}
+RemainAfterExit=yes
+
+[Install]
+WantedBy=sys-subsystem-net-devices-${BRIDGE}.device

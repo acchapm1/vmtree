@@ -24,8 +24,11 @@ fi
 
 # Ensure correct host OS
 source /etc/os-release
-if [[ "$VERSION_ID" != "22.04" && "$VERSION_ID" != "24.04"  && "$VERSION_ID" != "26.04" ]]; then
-	echo "ERROR: Please install on a recent Ubuntu! Your version: $VERSION_ID"
+if [[ "$ID" == "fedora" ]]; then
+	# Fedora (tested on 45) uses Incus from the distro repos.
+	:
+elif [[ "$VERSION_ID" != "22.04" && "$VERSION_ID" != "24.04"  && "$VERSION_ID" != "26.04" ]]; then
+	echo "ERROR: Please install on a recent Ubuntu or Fedora! Your version: $VERSION_ID"
 	exit 1
 fi
 
@@ -49,6 +52,13 @@ source .env
 FORWARD_PORT="${FORWARD_PORT:-8080}"
 if [[ ! $FORWARD_PORT =~ ^[0-9]+$ ]] || (( FORWARD_PORT < 1 || FORWARD_PORT > 65535 )); then
 	echo "ERROR: FORWARD_PORT must be a number between 1 and 65535! Is: $FORWARD_PORT"
+	exit 1
+fi
+
+# HTTPS=no skips Caddy and certificates: VMs are then only reachable over SSH.
+HTTPS="${HTTPS:-yes}"
+if [[ "$ID" == "fedora" && "$HTTPS" != "no" ]]; then
+	echo "ERROR: The Caddy/HTTPS part is not ported to Fedora, please set HTTPS=no in /vmtree/.env!"
 	exit 1
 fi
 
@@ -76,19 +86,34 @@ install -o root -g root -m 755 -d /vmtree/keys
 install -o root -g root -m 750 -d /vmtree/log
 
 ########################################
-# Caddy reverse proxy
+# Packages (Caddy reverse proxy, LXD or Incus)
 ########################################
 
+if [[ "$ID" == "fedora" ]]; then
+	# Install.
+	if [[ ! -f /usr/bin/incus ]]; then
+		# qemu-kvm and edk2-ovmf are for Incus virtual machines, nmap-ncat is the "nc" vmtree-vm.sh uses.
+		dnf install -y incus qemu-kvm edk2-ovmf cronie nmap-ncat systemd-resolved bash-completion bind-utils curl git htop jq less man-db openssh-server psmisc rsync socat tig unzip vim-enhanced wget
+	fi
+	# Fedora doesn't give root the subuid/subgid range Incus needs for unprivileged containers.
+	# The base has to be 1000000, because the /persist disks are owned by uid 1001000.
+	for f in /etc/subuid /etc/subgid; do
+		grep -q "^root:1000000:" "$f" || echo "root:1000000:1000000000" >>"$f"
+	done
+	systemctl enable --now incus.socket crond systemd-resolved
+else
+
 # Set up Caddy repos
-if [[ ! -f /usr/share/keyrings/caddy-stable-archive-keyring.gpg ]]; then
+if [[ "$HTTPS" != "no" && ! -f /usr/share/keyrings/caddy-stable-archive-keyring.gpg ]]; then
 	curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/gpg.key' | sudo gpg --dearmor -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg
 	curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt' | sudo tee /etc/apt/sources.list.d/caddy-stable.list
 	until apt-get update; do sleep 1; done
 fi
 
 # Install.
-if [[ ! -f /usr/bin/caddy ]]; then
-	until apt-get install -y bash-completion caddy curl dnsutils git gron htop jq less man openssh-server psmisc rsync socat tig unattended-upgrades unzip vim-nox wget zfsutils-linux; do sleep 1; done;
+# (Only on the first run. Without Caddy, "gron" is what tells us that we already did.)
+if [[ "$HTTPS" != "no" && ! -f /usr/bin/caddy ]] || [[ "$HTTPS" == "no" && ! -f /usr/bin/gron ]]; then
+	until apt-get install -y bash-completion $([[ "$HTTPS" != "no" ]] && echo caddy) curl dnsutils git gron htop jq less man openssh-server psmisc rsync socat tig unattended-upgrades unzip vim-nox wget zfsutils-linux; do sleep 1; done;
 	# For now, if Incus is not found, we go with LXD.
 	# NOTE: This might change later.
 	if ! type -p incus; then
@@ -101,6 +126,8 @@ if [[ ! -f /usr/bin/caddy ]]; then
 		# the QEMU binary, UEFI firmware, and the SPICE display module.
 		until apt-get install -y qemu-system-x86 ovmf qemu-system-modules-spice; do sleep 1; done
 	fi
+fi
+
 fi
 
 # Detect what we have (LXD or Incus)
@@ -117,13 +144,19 @@ chmod 644 keys/* || { echo "ERROR: No ssh public keys found in the keys/ directo
 
 # Create vmtree unix user
 if [[ ! -d "/home/vmtree" ]]; then
-	adduser --disabled-password --gecos "" "vmtree"
+	if [[ "$ID" == "fedora" ]]; then
+		useradd -m "vmtree"
+	else
+		adduser --disabled-password --gecos "" "vmtree"
+	fi
 	usermod -G $TOOLGROUP "vmtree"
 	# Ensure directory
 	install -o "vmtree" -g "vmtree" -m 700 -d "/home/vmtree/.ssh"
 fi
 # Clear ssh pubkey file for filling up
 install -o "vmtree" -g "vmtree" -m 700 /dev/null /home/vmtree/.ssh/authorized_keys
+# On SELinux hosts, sshd only reads authorized_keys if it has the right label
+if type -p restorecon; then restorecon -R /home/vmtree/.ssh; fi
 
 ########################################
 # Linux containers
@@ -166,24 +199,38 @@ BRIDGE="$($TOOL profile device get default eth0 network)"
 DNSIP="$($TOOL network get $BRIDGE ipv4.address)"
 # Strip netmask
 DNSIP="${DNSIP%/*}"
-# Create the systemd network file to handle DNS
-_template templates/BRIDGE.network /etc/systemd/network/$BRIDGE.network
+if [[ "$ID" == "fedora" ]]; then
+	# Fedora has no systemd-networkd by default (it's NetworkManager),
+	# so a small unit tied to the bridge device tells systemd-resolved about the DNS.
+	_template templates/BRIDGE.service "/etc/systemd/system/vmtree-dns-$BRIDGE.service"
+	systemctl daemon-reload
+	systemctl enable "vmtree-dns-$BRIDGE.service"
+	systemctl restart "vmtree-dns-$BRIDGE.service"
+	# Without this, firewalld blocks DHCP and DNS on the bridge, and the VMs get no network.
+	if firewall-cmd --state; then
+		firewall-cmd --permanent --zone=trusted --change-interface="$BRIDGE"
+		firewall-cmd --zone=trusted --change-interface="$BRIDGE"
+	fi
+else
+	# Create the systemd network file to handle DNS
+	_template templates/BRIDGE.network /etc/systemd/network/$BRIDGE.network
 
-# Reload systemd networking, so the above change get applied
-# XXX Ugly workaround, see https://github.com/canonical/lxd/issues/14588
-if networkctl | grep $BRIDGE.*unmanaged; then
-	# Restart to correctly apply network settings
-	sudo networkctl reload
-	# Unfortunately, restart is $TOOL dependent
-	case "$TOOL" in
-		incus)
-			sudo systemctl daemon-reload
-			sudo systemctl restart incus
-			;;
-		lxc)
-			snap restart lxd
-			;;
-	esac
+	# Reload systemd networking, so the above change get applied
+	# XXX Ugly workaround, see https://github.com/canonical/lxd/issues/14588
+	if networkctl | grep $BRIDGE.*unmanaged; then
+		# Restart to correctly apply network settings
+		sudo networkctl reload
+		# Unfortunately, restart is $TOOL dependent
+		case "$TOOL" in
+			incus)
+				sudo systemctl daemon-reload
+				sudo systemctl restart incus
+				;;
+			lxc)
+				snap restart lxd
+				;;
+		esac
+	fi
 fi
 
 # Add authorized_keys to vmtree user
@@ -218,8 +265,10 @@ if [[ -n "$ZFS_DISK" && -n "$SNAPSHOT_EXPIRY" ]]; then
 fi
 
 ########################################
-# Certificates - acme.sh
+# Certificates - acme.sh, Caddy
 ########################################
+
+if [[ "$HTTPS" != "no" ]]; then
 
 # Set up acme.sh to prpoure wildcard tls,
 # except if using a self-signed certificate.
@@ -249,6 +298,8 @@ _template templates/Caddyfile /etc/caddy/Caddyfile -o root -g root -m 644
 
 # Restart/reload caddy
 systemctl reload-or-restart caddy
+
+fi
 
 ########################################
 # Systemctl, crontab
@@ -280,8 +331,8 @@ crontab <<EOF
 30 4 * * * /vmtree/cron-stop.sh >/dev/null 2>&1
 * * * * * /vmtree/cron-killme.sh >/dev/null 2>&1
 * * * * * /vmtree/cron-snapshotme.sh >/dev/null 2>&1
-* * * * * /vmtree/cron-nopassword.sh >/dev/null 2>&1
-$([[ $ACME_DNS == "selfsigned" ]] && echo "#")9 0 * * * /vmtree/cron-renew.sh
+$([[ $HTTPS == "no" ]] && echo "#")* * * * * /vmtree/cron-nopassword.sh >/dev/null 2>&1
+$([[ $ACME_DNS == "selfsigned" || $HTTPS == "no" ]] && echo "#")9 0 * * * /vmtree/cron-renew.sh
 EOF
 
 # XXX If ZFS was freshly created, restart LXD snap to pick up the new mount namespace
@@ -292,10 +343,14 @@ fi
 
 # Success
 printf "\nSUCCESS! vmtree had been set up!\n"
-cat <<EOF
+if [[ "$HTTPS" != "no" ]]; then
+	cat <<EOF
 
 You can reach VMs' port $FORWARD_PORT at: https://my-vmname.$DOMAIN/
 With HTTP username/password: $AUTHUSER / $AUTHPASS
+EOF
+fi
+cat <<EOF
 
 Now put this in your .ssh/config:
 

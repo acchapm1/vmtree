@@ -108,6 +108,20 @@ Then put the snippet it prints out in your `.ssh/config` file (on your PC, not o
 
 This basic setup will use [ip.me](https://ip.me/), [nip.io](https://nip.io/), and a self-signed certificate to set up the fullest possible functionality without using your own domain.
 
+## SSH-only installation (Fedora Server, Tailscale, or just no HTTPS)
+
+Setting `HTTPS=no` in `/vmtree/.env` skips Caddy and the certificates. No domain or wildcard DNS is needed then, because SSH never resolves the VM's hostname: it only hands it to the `ProxyCommand`. To reach a web app in a VM, forward a port: `ssh -L 8080:localhost:8080 my-foo.example.com`.
+
+This is the only mode on Fedora Server (tested on Fedora 45), where vmtree uses Incus from Fedora's own repositories with the `dir` storage backend:
+
+```bash
+sudo git clone https://github.com/kkovacs/vmtree.git /vmtree
+sudo cp ~/.ssh/authorized_keys /vmtree/keys/my
+sudo /vmtree/install.sh
+```
+
+If the server is on a Tailscale network, `DOMAIN` defaults to its MagicDNS name, so the printed `.ssh/config` snippet works from any machine on your tailnet. Do not enable Tailscale SSH (`tailscale up --ssh`) on the server: it would answer for the `vmtree` user itself and bypass the forced command that confines that user.
+
 ## Full installation (using your own real wildcard certificate)
 
 1. Get a domain that you will use for VMTREE. (From now on: `example.com`).
