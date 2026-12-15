@@ -1,6 +1,12 @@
 # The main domain that points here. No http/https, no trailing dot.
 # Example: DOMAIN="example.com"
-DOMAIN="$(curl -4 https://ip.me/ | tr "." "-").nip.io"
+# (With Tailscale, the default is this machine's MagicDNS name.)
+DOMAIN="$(if type -p tailscale >/dev/null; then tailscale status --self --peers=false --json | grep -om1 '[a-z0-9-]*[.][a-z0-9-]*[.]ts[.]net'; else echo "$(curl -4 https://ip.me/ | tr "." "-").nip.io"; fi)"
+
+# HTTPS="no" skips Caddy and certificates: VMs are then only reachable over SSH
+# (use "ssh -L" for web apps), and AUTHUSER, AUTHPASS, FORWARD_PORT, ACME_DNS are unused.
+# Must be "no" on Fedora.
+HTTPS="${HTTPS:-$([[ "$ID" == "fedora" ]] && echo no || echo yes)}"
 
 # Automatic HTTP authentication. Password will be hashed automatically.
 AUTHUSER="${AUTHUSER:-vmtree}"
