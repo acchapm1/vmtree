@@ -203,6 +203,9 @@ write_files:
     pivot_root,
 bootcmd:
 - [ "sysctl", "-w", "net.ipv4.ip_unprivileged_port_start=0" ]
+# Shortcut to the persistent storage: ~/data -> /persist. Through /etc/skel, so the link
+# is there from the moment the user exists, not only once first boot has finished.
+- "if [ -d /persist ] ; then ln -sfn /persist /etc/skel/data ; fi"
 runcmd:
 # Auto-upgrade security-related (Debian/Ubuntu guests)
 - "if command -v unattended-upgrade >/dev/null; then unattended-upgrade -v; fi"
@@ -210,8 +213,6 @@ runcmd:
 # (cloud-init locks it), and it gets installed without being started.
 - "usermod -p '*' user"
 - "systemctl enable --now sshd 2>/dev/null || true"
-# Shortcut to the persistent storage: ~/data -> /persist
-- "if [ -d /persist ] ; then ln -sfn /persist /home/user/data && chown -h user:user /home/user/data ; fi"
 # If /persist/autoexec.sh exist, run it with user permissions
 - "if [ -x /persist/autoexec.sh ] ; then su - user -s /bin/bash -c /persist/autoexec.sh ; fi"
 EOF
