@@ -8,7 +8,7 @@ VMTREE turns an Ubuntu host (22.04/24.04/26.04) into a server where `ssh <user>-
 
 ## This checkout
 
-This is a working copy of upstream `kkovacs/vmtree` (git remote `upstream`), ported to also run on Fedora Server with Incus, reached over Tailscale, with per-VM HTTPS optional (`HTTPS=no`) and tests moved off DigitalOcean into a nested VM. `PLAN.md` holds the decisions, the server inventory, and the order of work; read it before changing anything.
+This is a working copy of upstream `kkovacs/vmtree` (git remote `upstream`), ported to also run on Fedora Server with Incus, reached over Tailscale, with per-VM HTTPS optional (`HTTPS=no`) and tests moved off DigitalOcean into a nested VM. `docs/PLAN.md` holds the decisions, the server inventory, and the order of work; read it before changing anything. Other documentation (usage, server administration, troubleshooting, test status) is in `docs/`; keep it there, with `README.md` and this file the only Markdown at the root.
 
 Fedora differences, all in `install.sh` behind `[[ "$ID" == "fedora" ]]`: packages come from `dnf` (Incus only, no LXD, no ZFS); root gets a subuid/subgid range; host DNS for `<vm>.incus` comes from the `templates/BRIDGE.service` unit (`resolvectl`) instead of systemd-networkd; the bridge goes into firewalld's `trusted` zone; and `HTTPS=no` is mandatory (Caddy is not ported).
 
