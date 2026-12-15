@@ -56,6 +56,22 @@ For the VMs, it uses [LXD/Incus containers](https://canonical.com/lxd) or [QEMU 
 - **Global teams**: A VMTREE server on the Internet makes a great shared workspace for a distributed team, or for working with external people.
 - **On-prem teams**: VMTREE servers on your internal network can make a compliant workspace for corporate citizens.
 
+## Guest images
+
+The third part of the VM name picks the guest OS, as in `ssh demo-foo-rocky9.example.com`. Without it you get the default, Ubuntu 26.04.
+
+| Key | Guest OS | Status (Incus on a Fedora 45 host, containers) |
+|---|---|---|
+| `ubuntu2604` (default), `ubuntu2404` | Ubuntu 26.04, 24.04 | tested |
+| `rocky8`, `rocky9`, `rocky10` | Rocky Linux 8, 9, 10 | tested |
+| `alma9`, `alma10` | AlmaLinux 9, 10 | tested |
+| `fedora45` | Fedora 45 (generic cloud image, not the Server edition) | tested |
+| `ubuntu2204`, `debian11`, `debian12`, `debian13` | older Ubuntu, Debian | not tested |
+| `alma8`, `centos9`, `centos10`, `oracle8`, `oracle9`, `oracle10` | other RHEL-family | not tested; same first-boot setup as Rocky and AlmaLinux |
+| `suse`, `suse16` | openSUSE Tumbleweed, Leap 16.1 | not tested |
+
+"Tested" means a new VM accepted the SSH key, had passwordless sudo, a writable `/persist`, and internet access. The first-boot package list differs per family, because one package name the guest doesn't know fails the whole install, sshd included.
+
 ## How does it work?
 
 - You install this on an Ubuntu server, and put a small snippet in your `.ssh/config`. (And your team members'.)
