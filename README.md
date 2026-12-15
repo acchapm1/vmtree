@@ -33,6 +33,7 @@ For the VMs, it uses [LXD/Incus containers](https://canonical.com/lxd) or [QEMU 
 - Port 8080 of every VM is automatically exposed over HTTPS, like `https://demo-foo.example.com`. (A pre-configured [Caddy reverse-proxy](https://caddyserver.com/) deals with TLS and forwards HTTP requests to the right VM.)
 - But every subdomain is protected with HTTP password automatically, so forgetful humans don't accidentally expose random stuff to the world. (Can be disabled on a per-VM basis by `sudo touch /nopassword`.)
 - The directory `/persist/` is shared between a user's all personal VMs. (Makes working on multiple VMs easy, even at the same time.)
+- `~/data` in every VM is a symlink to `/persist/`.
 - VMs are considered ephemeral: by default all VMs "die" at night, to protect resources from forgetful humans. (Can be disabled on a per-VM basis by `sudo touch /nokill`.)
 - On ZFS, VMs can be set to auto-snapshot daily, with automatic retention. (Enabled by setting `SNAPSHOT_EXPIRY` in `.env`.)
 - VMs can be snapshotted from the inside: useful in automatic deploy scripts, before upgrades, etc. (Restoring a snapshot needs host server access.)
