@@ -83,16 +83,17 @@ case "$TOOL" in
 esac
 # Others:
 images["alma8"]="images:almalinux/8/cloud"         # Works, not thoroughly tested
-images["alma9"]="images:almalinux/9/cloud"         # Works, not thoroughly tested
-images["alma10"]="images:almalinux/10/cloud"       # New, not tested yet
+images["alma9"]="images:almalinux/9/cloud"         # Works
+images["alma10"]="images:almalinux/10/cloud"       # Works
 images["centos9"]="images:centos/9-Stream/cloud"   # Works, not thoroughly tested
 images["centos10"]="images:centos/10-Stream/cloud" # New, not tested yet
+images["fedora45"]="images:fedora/45/cloud"        # Works
 images["debian11"]="images:debian/11/cloud"        # First connect never works, SSH install takes time
 images["debian12"]="images:debian/12/cloud"        # First connect never works, SSH install takes time
 images["debian13"]="images:debian/13/cloud"        # Works, not thoroughly tested
-images["rocky8"]="images:rockylinux/8/cloud"       # Works, not thoroughly tested
-images["rocky9"]="images:rockylinux/9/cloud"       # Works, not thoroughly tested
-images["rocky10"]="images:rockylinux/10/cloud"     # New, not tested yet
+images["rocky8"]="images:rockylinux/8/cloud"       # Works
+images["rocky9"]="images:rockylinux/9/cloud"       # Works
+images["rocky10"]="images:rockylinux/10/cloud"     # Works
 images["suse"]="images:opensuse/tumbleweed/cloud"  # Works, not thoroughly tested
 images["suse16"]="images:opensuse/16.1/cloud"      # New, not tested yet. No plain "16", so minor version will need updating again
 images["oracle8"]="images:oracle/8/cloud"          # Works, not thoroughly tested
@@ -116,6 +117,20 @@ printf "Connecting SSHUSER=$SSHUSER VM=$VM IMAGE=$IMAGE DISK=$DISK\n\n" >&2
 if [[ "$HTTPS" != "no" ]]; then
 	printf "This VM's port $FORWARD_PORT is on: https://$VM.$DOMAIN/ ( $AUTHUSER / $AUTHPASS )\n\n" >&2
 fi
+
+# Packages to install at first boot. One name the guest's package manager doesn't know
+# fails the whole install, openssh-server included, so the list depends on the guest OS.
+case "$REQIMAGE" in
+	alma*|centos*|fedora*|rocky*|oracle*)
+		PKGS=(bash-completion bind-utils git iputils jq less man-db openssh-server psmisc rsync socat sudo tmux unzip vim-enhanced wget)
+		;;
+	suse*)
+		PKGS=(bash-completion bind-utils git iputils jq less man openssh-server psmisc rsync socat sudo tmux unzip vim wget)
+		;;
+	*)
+		PKGS=(bash-completion curl bind9-dnsutils git gron htop iputils-ping jq less man-db openssh-server psmisc rsync screen socat sudo tig tmux unattended-upgrades unzip util-linux-extra vim-nox wget)
+		;;
+esac
 
 # Default $TOOL options
 OPTS=("-c" "security.nesting=true" "-c" "linux.kernel_modules=overlay,nf_nat,ip_tables,ip6_tables,netlink_diag,br_netfilter,xt_conntrack,nf_conntrack,ip_vs,vxlan")
@@ -168,29 +183,7 @@ $(for pubkey in "${PUBKEYS[@]}"; do echo "  - ${pubkey}"; done)
   sudo: "ALL=(ALL) NOPASSWD:ALL"
 package_update: true
 packages:
-- bash-completion
-- curl
-- bind9-dnsutils
-- git
-- gron
-- htop
-- iputils-ping
-- jq
-- less
-- man-db
-- openssh-server
-- psmisc
-- rsync
-- screen
-- socat
-- sudo
-- tig
-- tmux
-- unattended-upgrades
-- unzip
-- util-linux-extra
-- vim-nox
-- wget
+$(printf -- '- %s\n' "${PKGS[@]}")
 write_files:
 - path: /etc/motd
   content: |
@@ -211,8 +204,12 @@ write_files:
 bootcmd:
 - [ "sysctl", "-w", "net.ipv4.ip_unprivileged_port_start=0" ]
 runcmd:
-# Auto-upgrade security-related
-- [ "unattended-upgrade", "-v" ]
+# Auto-upgrade security-related (Debian/Ubuntu guests)
+- "if command -v unattended-upgrade >/dev/null; then unattended-upgrade -v; fi"
+# RPM-based guests: sshd there runs without PAM and refuses users with a locked password
+# (cloud-init locks it), and it gets installed without being started.
+- "usermod -p '*' user"
+- "systemctl enable --now sshd 2>/dev/null || true"
 # If /persist/autoexec.sh exist, run it with user permissions
 - "if [ -x /persist/autoexec.sh ] ; then su - user -s /bin/bash -c /persist/autoexec.sh ; fi"
 EOF
