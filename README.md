@@ -157,3 +157,7 @@ If the server is on a Tailscale network, `DOMAIN` defaults to its MagicDNS name,
 2. If you need deeper customization (complicated ZFS setup, etc), do it now, then install and configure LXD/Incus.
 1. Run `sudo /vmtree/install.sh` again to finish the installation.
 1. Distribute the snippet it prints out to your team, to put into their `.ssh/config` files.
+
+## More documentation
+
+Usage, server administration, troubleshooting and test status for this fork are in [docs/](docs/README.md).
